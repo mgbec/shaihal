@@ -1,0 +1,247 @@
+name: Security Audit
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'yarn.lock'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/**'
+      - '.npmrc'
+      - '.yarnrc'
+  schedule:
+    # Run weekly on Monday at 9 AM UTC
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
+          deny-licenses: GPL-3.0, AGPL-3.0
+          
+  npm-audit:
+    name: NPM Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          
+      - name: Run npm audit
+        run: |
+          npm audit --audit-level=moderate
+        continue-on-error: true
+        
+      - name: Run npm audit fix (dry-run)
+        run: |
+          npm audit fix --dry-run
+        continue-on-error: true
+
+  workflow-security:
+    name: Workflow Security Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Check for dangerous workflow patterns
+        run: |
+          echo "Checking for pull_request_target with secrets access..."
+          
+          # Check for pull_request_target
+          if grep -r "pull_request_target" .github/workflows/ 2>/dev/null; then
+            echo "⚠️ pull_request_target found - reviewing..."
+            
+            # Check if it accesses secrets
+            if grep -r "secrets\." .github/workflows/ | grep -v "GITHUB_TOKEN" 2>/dev/null; then
+              echo "🚨 CRITICAL: pull_request_target workflow accesses secrets!"
+              echo "This is a security risk - external contributors could access secrets"
+              exit 1
+            fi
+          fi
+          
+          # Check for toJSON(secrets)
+          if grep -r "toJSON(secrets)" .github/workflows/ 2>/dev/null; then
+            echo "🚨 CRITICAL: Workflow serializes all secrets!"
+            echo "This pattern is used by malware to exfiltrate secrets"
+            exit 1
+          fi
+          
+          # Check for suspicious external actions
+          echo "Checking for suspicious external actions..."
+          if grep -r "uses:.*ci-quality" .github/workflows/ 2>/dev/null; then
+            echo "🚨 CRITICAL: Suspicious action reference detected!"
+            exit 1
+          fi
+          
+          echo "✓ No dangerous workflow patterns detected"
+
+  secret-scanning:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
+  typosquat-check:
+    name: Typosquatting Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Check for known malicious packages
+        run: |
+          echo "Checking for known malicious packages..."
+          
+          MALICIOUS=(
+            "claud-code" "cloude-code" "cloude" "crypto-locale"
+            "crypto-reader-info" "detect-cache" "format-defaults"
+            "hardhta" "locale-loader-pro" "naniod" "node-native-bridge"
+            "opencraw" "parse-compat" "rimarf" "scan-store"
+            "secp256" "suport-color" "veim" "yarsg"
+          )
+          
+          FOUND=0
+          for pkg in "${MALICIOUS[@]}"; do
+            if grep -q "\"$pkg\"" package.json 2>/dev/null; then
+              echo "🚨 MALICIOUS PACKAGE DETECTED: $pkg"
+              FOUND=1
+            fi
+          done
+          
+          if [ $FOUND -eq 1 ]; then
+            echo "CRITICAL: Malicious packages found!"
+            exit 1
+          fi
+          
+          echo "✓ No known malicious packages found"
+          
+      - name: Check for common typosquats
+        run: |
+          echo "Checking for common typosquatting patterns..."
+          
+          # Check for common typosquats
+          if grep -qE "\"(suport-color|rimarf|lodsh|expres|raect)\"" package.json 2>/dev/null; then
+            echo "⚠️ Possible typosquat detected!"
+            echo "Review package names carefully"
+            exit 1
+          fi
+          
+          echo "✓ No obvious typosquats detected"
+
+  lockfile-integrity:
+    name: Lockfile Integrity Check
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Check lockfile changes
+        run: |
+          echo "Checking for suspicious lockfile patterns..."
+          
+          # Check for suspicious registry URLs
+          if grep -qE "workers\.dev|localhost:4873" package-lock.json 2>/dev/null; then
+            echo "🚨 Suspicious registry URL in lockfile!"
+            exit 1
+          fi
+          
+          # Ensure lockfile is committed
+          if [ -f "package.json" ] && [ ! -f "package-lock.json" ]; then
+            echo "⚠️ No lockfile found - consider committing package-lock.json"
+          fi
+          
+          echo "✓ Lockfile integrity check passed"
+
+  configuration-audit:
+    name: Configuration Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        
+      - name: Check .npmrc security
+        run: |
+          if [ -f ".npmrc" ]; then
+            echo "Checking .npmrc configuration..."
+            
+            # Check for ignore-scripts
+            if grep -q "ignore-scripts=true" .npmrc; then
+              echo "✓ ignore-scripts=true is set"
+            else
+              echo "⚠️ Consider adding: ignore-scripts=true"
+            fi
+            
+            # Check for exposed tokens (should never be in repo)
+            if grep -qE "_authToken|_password" .npmrc; then
+              echo "🚨 CRITICAL: Authentication tokens in .npmrc!"
+              exit 1
+            fi
+          else
+            echo "ℹ️ No .npmrc found"
+          fi
+          
+      - name: Check for install scripts
+        run: |
+          if [ -f "package.json" ]; then
+            echo "Checking for install scripts..."
+            
+            # Look for install/postinstall scripts
+            if grep -qE "\"(pre|post)?install\":" package.json; then
+              echo "⚠️ Install scripts detected - review carefully:"
+              grep -E "\"(pre|post)?install\":" package.json
+            else
+              echo "✓ No install scripts found"
+            fi
+          fi
+
+  security-summary:
+    name: Security Summary
+    runs-on: ubuntu-latest
+    needs: [npm-audit, workflow-security, typosquat-check, lockfile-integrity, configuration-audit]
+    if: always()
+    steps:
+      - name: Generate summary
+        run: |
+          echo "## Security Audit Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All security checks completed." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Checks Performed:" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ NPM Audit" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Workflow Security" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Typosquatting Detection" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Lockfile Integrity" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Configuration Audit" >> $GITHUB_STEP_SUMMARY

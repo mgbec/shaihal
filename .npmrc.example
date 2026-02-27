@@ -1,0 +1,38 @@
+# NPM Security Configuration
+# Copy this to .npmrc and customize for your needs
+
+# Disable automatic script execution (CRITICAL SECURITY SETTING)
+# This prevents malicious packages from running code during installation
+ignore-scripts=true
+
+# Use exact versions instead of ranges
+save-exact=true
+
+# Audit level - fail on moderate or higher vulnerabilities
+audit-level=moderate
+
+# Engine strict - enforce Node.js version requirements
+engine-strict=true
+
+# Package lock - always use lockfile
+package-lock=true
+
+# Optional: Use a specific registry
+# registry=https://registry.npmjs.org/
+
+# Optional: Restrict to specific IP ranges (for CI/CD)
+# This is useful for automation tokens
+# Note: Replace with your actual CI/CD IP ranges
+# //registry.npmjs.org/:_authToken=${NPM_TOKEN}
+# //registry.npmjs.org/:always-auth=true
+
+# Optional: Enable 2FA for publishing
+# This should be configured via npm CLI, not in .npmrc
+# npm profile enable-2fa auth-and-writes
+
+# Security best practices:
+# 1. Never commit authentication tokens to version control
+# 2. Use environment variables for tokens: ${NPM_TOKEN}
+# 3. Add .npmrc to .gitignore if it contains tokens
+# 4. Use different tokens for different purposes (read vs publish)
+# 5. Rotate tokens regularly (every 30-90 days)

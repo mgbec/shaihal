@@ -1,0 +1,40 @@
+# Terraform Variables - Copy to terraform.tfvars and customize
+
+# AWS Configuration
+aws_region  = "us-east-1"
+environment = "prod"
+
+# GitHub Configuration
+github_organization = "your-company"
+# Set via environment variable: export TF_VAR_github_token="ghp_xxx"
+
+# Alerting Configuration
+security_team_emails = [
+  "security@company.com",
+  "devops@company.com"
+]
+
+# Set via environment variable: export TF_VAR_slack_webhook_url="https://hooks.slack.com/xxx"
+
+# Known Malicious Packages (update regularly)
+malicious_packages = [
+  "claud-code",
+  "cloude-code",
+  "cloude",
+  "crypto-locale",
+  "crypto-reader-info",
+  "detect-cache",
+  "format-defaults",
+  "hardhta",
+  "locale-loader-pro",
+  "naniod",
+  "node-native-bridge",
+  "opencraw",
+  "parse-compat",
+  "rimarf",
+  "scan-store",
+  "secp256",
+  "suport-color",
+  "veim",
+  "yarsg"
+]
